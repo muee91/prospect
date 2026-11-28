@@ -311,9 +311,15 @@
     const labels = { 'category': 'a bridged, staked or exchange product', 'versioned': 'a versioned pool', 'wrapped-word': 'a wrapped or staked name', 'exchange-name': 'an exchange’s own product', 'not-on-watchlist': 'not on the watchlist — the house also checks a parent protocol this snapshot does not carry' };
     const parts = Object.entries(reasons).sort((a, b) => b[1] - a[1]).map((e) => e[1] + ' ' + (labels[e[0]] || e[0]));
     $('screened-note').textContent = D.screened_size + ' protocols record no token but fail the screen — ' + parts.join(', ') + '. They are set aside, never ranked.';
-    $('screened').innerHTML = D.screened.slice(0, 12).map((p) =>
-      '<li><span><b>' + esc(p.name) + '</b> <span class="reason">' + esc(labels[p.reason] || p.reason) + '</span></span><span class="m">' + money(p.tvl_usd) + '</span></li>'
-    ).join('') + '<li><span>Showing the 12 largest of ' + D.screened_size + ' set aside.</span><span></span></li>';
+    const reason = $('screened-reason').value;
+    const list = reason === 'all' ? D.screened : D.screened.filter((p) => p.reason === reason);
+    const shown = list.slice(0, 12);
+    $('screened').innerHTML = (shown.length === 0
+      ? '<li><span>Nothing set aside for this reason.</span><span></span></li>'
+      : shown.map((p) =>
+          '<li><span><b>' + esc(p.name) + '</b> <span class="reason">' + esc(labels[p.reason] || p.reason) + '</span></span><span class="m">' + money(p.tvl_usd) + '</span></li>'
+        ).join('') + (list.length > 12 ? '<li><span>Showing the 12 largest of ' + list.length + ' set aside' + (reason === 'all' ? '' : ' — ' + (labels[reason] || reason)) + '.</span><span></span></li>' : ''));
+    $('screened-count').textContent = shown.length + ' of ' + list.length + ' set aside';
   }
 
   // ---- sandbox -------------------------------------------------------------
@@ -347,6 +353,7 @@
   ['q', 'tier', 'cat', 'chain', 'sort'].forEach((id) => {
     $(id).addEventListener(id === 'q' ? 'input' : 'change', () => { renderBoard(); });
   });
+  $('screened-reason').addEventListener('change', () => { renderScreened(); });
 
   /** Read #detail=slug, #tier=, #cat=, #chain=, #q=, #sort= from the address. */
   function applyHash() {

@@ -17,32 +17,35 @@
   <section class="hero">
     <svg class="contours" viewBox="0 0 320 320" aria-hidden="true">
       <g fill="none" stroke="#b7e332" stroke-width="1">
-        <circle cx="160" cy="160" r="40" opacity=".5"/><circle cx="160" cy="160" r="80" opacity=".32"/>
-        <circle cx="160" cy="160" r="120" opacity=".2"/><circle cx="160" cy="160" r="158" opacity=".12"/>
-        <path d="M160 0v36M160 284v36M0 160h36M284 160h36" opacity=".3"/>
+        <circle cx="160" cy="160" r="40" opacity=".7"/><circle cx="160" cy="160" r="80" opacity=".5"/>
+        <circle cx="160" cy="160" r="120" opacity=".35"/><circle cx="160" cy="160" r="158" opacity=".22"/>
+        <path d="M160 0v36M160 284v36M0 160h36M284 160h36" opacity=".45"/>
       </g>
       <circle cx="160" cy="160" r="5" fill="#b7e332"/>
       <circle cx="228" cy="96" r="3.5" fill="#d6c69a"/>
     </svg>
     <div class="hero-copy">
       <h1><span id="hero-count"></span> claims, ranked by what a launch would be worth.</h1>
-      <p class="lede">Every protocol below records no token and passes the same screen. A claim’s size is its implied value — what a launch would be worth if the protocol’s record stayed as it is. This radar does not predict whether or when a token launches. 416 protocols already trade — the 24 largest are listed apart below — and 164 record no token but fail the screen, set aside with their reasons.</p>
+      <p class="lede">Every protocol below records no token and passes the same screen. A claim’s size is its implied value. 416 already trade, 164 fail the screen — both listed apart below.</p>
     </div>
     <div class="stats" id="stats"></div>
     <p class="formula-strip">implied = TVL × category multiple × growth × maturity × breadth</p>
-  </section>
-
-  <section class="model" id="model">
-    <button class="model-toggle" id="model-toggle" type="button">How a claim is surveyed — the model, and a sandbox to retune it <span id="model-caret">+</span></button>
-    <div class="model-body" id="model-body" hidden>
-      <p class="formula">implied = TVL × category multiple × growth × maturity × breadth</p>
-      <p class="model-note">The multiples are the model’s own assumption, stated here so a reader can change them: chains 0.45, dexes 0.35, lending and CDPs 0.32, derivatives 0.30, curators and allocators 0.28, yield 0.25, RWA and basis trading 0.22, everything else 0.22. Growth is the seven-day TVL change clamped to −60…+150% at half weight; maturity rises from 0.60 to 1.00 over three years without a token; breadth adds 2% per extra chain, to 20%. No name is ever special-cased.</p>
+    <div class="sandbox-strip" id="sandbox-strip">
+      <span class="sandbox-label">Sandbox — retune the model and the board re-ranks live:</span>
       <div class="sandbox">
         <label>Launch multiple <input type="range" id="sb-mult" min="50" max="200" value="100" step="5"> <output id="sb-mult-v">1.00×</output></label>
         <label>Growth weight <input type="range" id="sb-growth" min="0" max="100" value="50" step="5"> <output id="sb-growth-v">0.50</output></label>
         <button id="sb-reset" type="button">Reset</button>
         <span class="sb-note" id="sb-note"></span>
       </div>
+    </div>
+  </section>
+
+  <section class="model" id="model">
+    <button class="model-toggle" id="model-toggle" type="button">How a claim is surveyed — the model <span id="model-caret">+</span></button>
+    <div class="model-body" id="model-body" hidden>
+      <p class="formula">implied = TVL × category multiple × growth × maturity × breadth</p>
+      <p class="model-note">The multiples are the model’s own assumption, stated here so a reader can change them: chains 0.45, dexes 0.35, lending and CDPs 0.32, derivatives 0.30, curators and allocators 0.28, yield 0.25, RWA and basis trading 0.22, everything else 0.22. Growth is the seven-day TVL change clamped to −60…+150% at half weight; maturity rises from 0.60 to 1.00 over three years without a token; breadth adds 2% per extra chain, to 20%. No name is ever special-cased.</p>
     </div>
   </section>
 
@@ -76,7 +79,7 @@
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <p class="board-note">Select a row for its survey and work route. Values are the model’s claim, never a promise.</p>
+    <p class="board-note">Select a row for its survey and work route. Values are the model’s claim, never a promise. Seven-day growth is clamped to −60…+150% before it enters the model — a wild week still counts as +150% at most.</p>
   </section>
 
   <section class="detail" id="detail" hidden>
@@ -90,6 +93,14 @@
     </div>
     <div class="survey" id="d-survey"></div>
     <h3 class="route-title">Work route — six stops</h3>
+    <div class="trail" aria-hidden="true">
+      <div class="trail-stop"><span class="node">1</span><span>Stake</span></div>
+      <div class="trail-stop"><span class="node">2</span><span>Work</span></div>
+      <div class="trail-stop"><span class="node">3</span><span>Walk</span></div>
+      <div class="trail-stop"><span class="node">4</span><span>Hold</span></div>
+      <div class="trail-stop"><span class="node">5</span><span>Assay</span></div>
+      <div class="trail-stop"><span class="node">6</span><span>Log</span></div>
+    </div>
     <ol class="route" id="d-route"></ol>
     <p class="detail-facts" id="d-facts"></p>
   </section>
@@ -103,12 +114,25 @@
     <div class="terr" id="screened-box">
       <h3>Surveyed and set aside — why they are not claims</h3>
       <p class="terr-note" id="screened-note"></p>
+      <div class="screened-ctl">
+        <label>Reason
+          <select id="screened-reason">
+            <option value="all">All reasons</option>
+            <option value="category">Bridged, staked or exchange product</option>
+            <option value="versioned">Versioned pool</option>
+            <option value="wrapped-word">Wrapped or staked name</option>
+            <option value="exchange-name">An exchange’s own product</option>
+            <option value="not-on-watchlist">Not on the watchlist</option>
+          </select>
+        </label>
+        <span class="count" id="screened-count"></span>
+      </div>
       <ol class="screened" id="screened"></ol>
     </div>
   </section>
 
   <footer>
-    <p>Method: implied value follows only from the snapshot’s own figures — TVL, seven-day growth, how long the protocol has run with no token, its category and its chains. No name is ever special-cased. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
+    <p>Method: implied value follows only from the snapshot’s own figures — TVL, seven-day growth, how long the protocol has run with no token, its category and its chains. Growth is clamped to −60…+150% before it enters the model. No name is ever special-cased. This radar does not predict whether or when a token launches. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
     <p>Source: <span id="foot-source"></span> · Snapshot <span id="foot-asof"></span> · Model <span id="foot-model"></span> · Board and page generated from the same snapshot by Prospect’s program.</p>
   </footer>
 </main>
