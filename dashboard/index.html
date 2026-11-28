@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prospect — the pre-token claim map</title>
+<link rel="stylesheet" href="app.css">
+<script src="../data.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><span class="mark">◆</span> PROSPECT <em>the pre-token claim map</em></div>
+  <div class="mast-meta"><span id="meta-snapshot"></span> · DefiLlama protocol index · <span id="meta-model"></span></div>
+</header>
+<main>
+  <section class="hero">
+    <svg class="contours" viewBox="0 0 320 320" aria-hidden="true">
+      <g fill="none" stroke="#b7e332" stroke-width="1">
+        <circle cx="160" cy="160" r="40" opacity=".28"/><circle cx="160" cy="160" r="80" opacity=".18"/>
+        <circle cx="160" cy="160" r="120" opacity=".12"/><circle cx="160" cy="160" r="158" opacity=".07"/>
+        <path d="M160 0v36M160 284v36M0 160h36M284 160h36" opacity=".18"/>
+      </g>
+      <circle cx="160" cy="160" r="5" fill="#b7e332"/>
+      <circle cx="228" cy="96" r="3.5" fill="#d6c69a"/>
+    </svg>
+    <div class="hero-copy">
+      <h1><span id="hero-count"></span> claims, ranked by what a launch would be worth.</h1>
+      <p class="lede">Every protocol below records no token and passes the same screen. A claim’s size is its implied value — what a launch would be worth if the protocol’s record stayed as it is. This radar does not predict whether or when a token launches.</p>
+    </div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="model" id="model">
+    <button class="model-toggle" id="model-toggle" type="button">How a claim is surveyed — the model, and a sandbox to retune it <span id="model-caret">+</span></button>
+    <div class="model-body" id="model-body" hidden>
+      <p class="formula">implied = TVL × category multiple × growth × maturity × breadth</p>
+      <p class="model-note">The multiples are the model’s own assumption, stated here so a reader can change them: chains 0.45, dexes 0.35, lending and CDPs 0.32, derivatives 0.30, curators and allocators 0.28, yield 0.25, RWA and basis trading 0.22, everything else 0.22. Growth is the seven-day TVL change clamped to −60…+150% at half weight; maturity rises from 0.60 to 1.00 over three years without a token; breadth adds 2% per extra chain, to 20%. No name is ever special-cased.</p>
+      <div class="sandbox">
+        <label>Launch multiple <input type="range" id="sb-mult" min="50" max="200" value="100" step="5"> <output id="sb-mult-v">1.00×</output></label>
+        <label>Growth weight <input type="range" id="sb-growth" min="0" max="100" value="50" step="5"> <output id="sb-growth-v">0.50</output></label>
+        <button id="sb-reset" type="button">Reset</button>
+        <span class="sb-note" id="sb-note"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="controls" id="controls">
+    <label class="ctl ctl-search">Search <input id="q" type="search" placeholder="Name, category or chain" autocomplete="off"></label>
+    <label class="ctl">Ground
+      <select id="tier">
+        <option value="all">All ground</option>
+        <option value="surveyed">Surveyed — watchlist</option>
+        <option value="open">Open ground — below the floor</option>
+      </select>
+    </label>
+    <label class="ctl">Category <select id="cat"></select></label>
+    <label class="ctl">Chain <select id="chain"></select></label>
+    <label class="ctl">Sort
+      <select id="sort">
+        <option value="implied">Implied value</option>
+        <option value="tvl">TVL</option>
+        <option value="growth">7-day growth</option>
+        <option value="age">Age</option>
+        <option value="name">Name</option>
+      </select>
+    </label>
+    <span class="count" id="count"></span>
+  </section>
+
+  <section class="board">
+    <table id="board">
+      <thead><tr>
+        <th class="c-rank">Rank</th><th class="c-name">Claim</th><th class="c-num">TVL</th><th class="c-num">7d</th><th class="c-num">Age</th><th class="c-val">Implied value</th><th class="c-tier">Ground</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="board-note">Select a row for its survey and work route. Values are the model’s claim, never a promise.</p>
+  </section>
+
+  <section class="detail" id="detail" hidden>
+    <div class="detail-head">
+      <div class="detail-id">
+        <div class="detail-kicker" id="d-kicker"></div>
+        <h2 id="d-name"></h2>
+        <div class="detail-sub" id="d-sub"></div>
+      </div>
+      <div class="detail-value"><div class="detail-value-label">Implied value</div><div class="detail-value-num" id="d-value"></div></div>
+    </div>
+    <div class="survey" id="d-survey"></div>
+    <h3 class="route-title">Work route — six stops</h3>
+    <ol class="route" id="d-route"></ol>
+    <p class="detail-facts" id="d-facts"></p>
+  </section>
+
+  <section class="territories">
+    <div class="terr" id="live-box">
+      <h3>Already launched — the market’s own values</h3>
+      <p class="terr-note">These protocols already trade. Their market caps are shown, never mixed into the ranking.</p>
+      <ol class="live" id="live"></ol>
+    </div>
+    <div class="terr" id="screened-box">
+      <h3>Surveyed and set aside — why they are not claims</h3>
+      <p class="terr-note" id="screened-note"></p>
+      <ol class="screened" id="screened"></ol>
+    </div>
+  </section>
+
+  <footer>
+    <p>Method: implied value follows only from the snapshot’s own figures — TVL, seven-day growth, how long the protocol has run with no token, its category and its chains. No name is ever special-cased. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
+    <p>Source: <span id="foot-source"></span> · Snapshot <span id="foot-asof"></span> · Model <span id="foot-model"></span> · Board and page generated from the same snapshot by Prospect’s program.</p>
+  </footer>
+</main>
+</body>
+</html>
