@@ -408,40 +408,61 @@ export function holdDaysFor(age: number | null): number {
 
 /** The work a category asks of a farmer: one action per line of work, with {name}, {chain}, {capital} filled in. */
 const ACTIONS: Array<{ test: (category: string) => boolean; text: string }> = [
-  { test: (c) => c.includes('lend') || c.includes('cdp') || c.includes('collateral'), text: 'Supply {capital} of USDC to {name} on {chain} and keep the position open.' },
-  { test: (c) => c.includes('dex'), text: 'Provide {capital} of liquidity to {name}’s main pool on {chain} and keep the position open.' },
-  { test: (c) => c.includes('yield') || c.includes('leveraged farm') || c.includes('farm'), text: 'Deposit {capital} into {name}’s main yield vault on {chain} and keep the shares.' },
-  { test: (c) => c.includes('risk curator') || c.includes('allocator') || c.includes('liquidity manager'), text: 'Deposit {capital} into a {name} vault on {chain} and keep the shares.' },
-  { test: (c) => c.includes('rwa'), text: 'Mint {capital} of the yield asset through {name} on {chain} and hold it.' },
-  { test: (c) => c.includes('derivative') || c.includes('perpetual'), text: 'Deposit {capital} of USDC as margin on {name} and open one small hedge.' },
-  { test: (c) => c.includes('prediction'), text: 'Fund {capital} and place one market position on {name}.' },
-  { test: (c) => c.includes('basis trading'), text: 'Deposit {capital} into the {name} basis vault on {chain} and keep the position open.' },
-  { test: (c) => c.includes('staking pool') || c.includes('restaking'), text: 'Stake {capital} of the chain’s staking asset through {name} and keep the receipt.' },
-  { test: (c) => c.includes('chain'), text: 'Bridge {capital} of USDC to {chain} and use {name}’s flagship app there.' },
-  { test: (c) => c.includes('insurance'), text: 'Buy {capital} of cover from {name} on {chain} and keep the policy.' },
-  { test: (c) => c.includes('payments') || c.includes('crypto card'), text: 'Load {capital} onto the {name} card on {chain} and spend from it.' },
-  { test: (c) => c.includes('privacy'), text: 'Deposit {capital} into {name}’s private pool on {chain} and keep the receipt.' },
-  { test: (c) => c.includes('options vault'), text: 'Deposit {capital} into the {name} options vault on {chain} and keep the shares.' },
-  { test: (c) => c.includes('indexes'), text: 'Buy {capital} of the {name} index on {chain} and hold it.' },
-  { test: (c) => c.includes('stablecoin wrapper') || c.includes('dual-token'), text: 'Mint {capital} of the stable asset through {name} on {chain}.' },
-  { test: (c) => c.includes('governance incentives'), text: 'Stake {capital} with {name} on {chain}, then vote once when a proposal opens.' },
-  { test: (c) => c.includes('otc marketplace'), text: 'Place one {capital} OTC order through {name} on {chain} and settle it.' },
-  { test: (c) => c.includes('anchor btc') || c.includes('decentralized btc'), text: 'Mint {capital} of the BTC-backed asset through {name} on {chain} and hold it.' },
-  { test: (c) => c.includes('cedefi'), text: 'Deposit {capital} into the {name} CeDeFi vault on {chain} and keep the shares.' },
-  { test: (c) => c.includes('uncollateralized lending'), text: 'Supply {capital} of USDC to the {name} credit pool on {chain}.' },
-  { test: (c) => c.includes('interest rate'), text: 'Open one {capital} rate position on {name} and hold it through the week.' },
+  { test: (c) => c.includes('lend') || c.includes('cdp') || c.includes('collateral'), text: 'Put {capital} of USDC to work in {name} on {chain} — supply it and leave the position open.' },
+  { test: (c) => c.includes('dex'), text: 'Seed {name}’s main pool on {chain} with {capital} of liquidity and leave it there.' },
+  { test: (c) => c.includes('yield') || c.includes('leveraged farm') || c.includes('farm'), text: 'Stake {capital} in {name}’s main yield vault on {chain} and hold the shares.' },
+  { test: (c) => c.includes('risk curator') || c.includes('allocator') || c.includes('liquidity manager'), text: 'Stake {capital} in a {name} vault on {chain} and hold the shares.' },
+  { test: (c) => c.includes('rwa'), text: 'Take {capital} of the yield asset through {name} on {chain} and hold it.' },
+  { test: (c) => c.includes('derivative') || c.includes('perpetual'), text: 'Post {capital} of USDC as margin on {name} and open one small hedge.' },
+  { test: (c) => c.includes('prediction'), text: 'Fund {capital} and take one market position on {name}.' },
+  { test: (c) => c.includes('basis trading'), text: 'Stake {capital} in the {name} basis vault on {chain} and leave it there.' },
+  { test: (c) => c.includes('staking pool') || c.includes('restaking'), text: 'Stake {capital} of the chain’s staking asset with {name} and hold the receipt.' },
+  { test: (c) => c.includes('chain'), text: 'Bridge {capital} of USDC to {chain} and put it to work in {name}’s flagship app.' },
+  { test: (c) => c.includes('insurance'), text: 'Take {capital} of cover from {name} on {chain} and keep the policy in force.' },
+  { test: (c) => c.includes('payments') || c.includes('crypto card'), text: 'Load {capital} onto the {name} card on {chain} and spend it down.' },
+  { test: (c) => c.includes('privacy'), text: 'Put {capital} into {name}’s private pool on {chain} and hold the receipt.' },
+  { test: (c) => c.includes('options vault'), text: 'Stake {capital} in the {name} options vault on {chain} and hold the shares.' },
+  { test: (c) => c.includes('indexes'), text: 'Buy {capital} of the {name} index on {chain} and sit on it.' },
+  { test: (c) => c.includes('stablecoin wrapper') || c.includes('dual-token'), text: 'Mint {capital} of the stable asset with {name} on {chain}.' },
+  { test: (c) => c.includes('governance incentives'), text: 'Stake {capital} with {name} on {chain}, then vote when a proposal opens.' },
+  { test: (c) => c.includes('otc marketplace'), text: 'Put one {capital} OTC order through {name} on {chain} and settle it.' },
+  { test: (c) => c.includes('anchor btc') || c.includes('decentralized btc'), text: 'Mint {capital} of the BTC-backed asset with {name} on {chain} and hold it.' },
+  { test: (c) => c.includes('cedefi'), text: 'Stake {capital} in the {name} CeDeFi vault on {chain} and hold the shares.' },
+  { test: (c) => c.includes('uncollateralized lending'), text: 'Lend {capital} of USDC to the {name} credit pool on {chain}.' },
+  { test: (c) => c.includes('interest rate'), text: 'Open one {capital} rate position on {name} and carry it through the week.' },
 ];
 
 /** The category's one action, with the protocol's own name, chain and capital filled in. */
 export function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const found = ACTIONS.find((a) => a.test(c));
-  const template = found !== undefined ? found.text : 'Deposit {capital} of USDC into {name} on {chain} and keep the position open.';
+  const template = found !== undefined ? found.text : 'Put {capital} of USDC to work in {name} on {chain} and leave the position open.';
   return template.replaceAll('{capital}', `$${capital}`).replaceAll('{chain}', chain).replaceAll('{name}', p.name);
 }
 
 /** The names of the route's six stops, in order. */
 export const STOP_NAMES = ['Stake the claim', 'Work the ground', 'Walk the claim', 'Hold the claim', 'Assay first', 'Log the claim'];
+
+/** The one move a farmer repeats each week, by the protocol's line of work. */
+const WEEKLY: Array<{ test: (category: string) => boolean; move: string }> = [
+  { test: (c) => c.includes('lend') || c.includes('cdp') || c.includes('collateral'), move: 'supply, borrow or repay once' },
+  { test: (c) => c.includes('dex'), move: 'swap once or top up the pool' },
+  { test: (c) => c.includes('yield') || c.includes('leveraged farm') || c.includes('farm'), move: 'claim once or top up the vault' },
+  { test: (c) => c.includes('risk curator') || c.includes('allocator') || c.includes('liquidity manager'), move: 'check the vault and make one deposit or vote' },
+  { test: (c) => c.includes('derivative') || c.includes('perpetual') || c.includes('options vault'), move: 'adjust the hedge once' },
+  { test: (c) => c.includes('prediction'), move: 'settle or place one position' },
+  { test: (c) => c.includes('rwa') || c.includes('basis trading'), move: 'check the vault and top up once' },
+  { test: (c) => c.includes('staking pool') || c.includes('restaking'), move: 'check the stake and claim once' },
+  { test: (c) => c.includes('chain'), move: 'use the flagship app once' },
+  { test: (c) => c.includes('governance incentives'), move: 'vote once when a proposal opens' },
+];
+
+/** The weekly move for a protocol, or the general one when its line of work names none. */
+export function weeklyFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  const found = WEEKLY.find((w) => w.test(c));
+  return found !== undefined ? found.move : 'make one qualifying move — a deposit, a borrow, a swap or a vote';
+}
 
 /**
  * A protocol's work route: six stops, each an action with a cost and a time. The route is
@@ -453,35 +474,36 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const action = actionFor(p, capital, chain);
+  const weekly = weeklyFor(p);
   return [
     {
-      text: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.',
-      cost: 'under $3 of gas for the first transaction',
+      text: 'Open a fresh wallet for this claim alone, fund it with only what you mean to stake, and keep the seed phrase offline.',
+      cost: 'under $3 in gas to open it',
       time: '5 minutes',
     },
     {
       text: action,
-      cost: `$${capital} of capital and about $${capital >= 150 ? 8 : 4} of gas`,
+      cost: `$${capital} of capital, about $${capital >= 150 ? 8 : 4} of gas to set up`,
       time: '15 minutes to set up',
     },
     {
-      text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.',
-      cost: 'about $2 of gas a week',
+      text: `Come back once a week and ${weekly}; one real action keeps the claim warm.`,
+      cost: 'about $2 in gas a week',
       time: '10 minutes a week',
     },
     {
-      text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
-      cost: `the $${capital} stays in the position`,
+      text: `Leave the stake in the ground for at least ${hold} days, so the work is counted in more than one snapshot.`,
+      cost: `the $${capital} stays staked`,
       time: `${hold} days`,
     },
     {
-      text: 'Before you withdraw, open the protocol’s own points or rewards page and claim only from the link it publishes.',
-      cost: 'no fee to check, and never pay to claim',
+      text: `When the time comes, open ${p.name}’s own points or rewards page and claim only through the link it publishes — never pay anyone to claim for you.`,
+      cost: 'nothing to check; never pay to claim',
       time: '10 minutes',
     },
     {
-      text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.',
-      cost: 'nothing but the log',
+      text: 'Write the wallet, the dates and every transaction in the field book, so you can repeat the stake or unwind it cleanly.',
+      cost: 'nothing but the book',
       time: '5 minutes',
     },
   ];

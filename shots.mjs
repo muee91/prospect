@@ -30,8 +30,9 @@ await page.evaluate(() => document.querySelector('#detail').scrollIntoView({ blo
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${SHOTS}/2-detail.jpg`, type: 'jpeg', quality: 85 });
 
-// 3 — the map filtered to surveyed ground
-await page.goto(`${base}?s=3#tier=surveyed`);
+// 3 — the map filtered to open ground: the claims below the $50M floor, a different
+// set of rows from the board shot, so the filter is seen to work
+await page.goto(`${base}?s=3#tier=open`);
 await page.waitForSelector('#rows tr[data-slug]');
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${SHOTS}/3-filtered.jpg`, type: 'jpeg', quality: 85 });

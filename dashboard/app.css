@@ -50,6 +50,7 @@ h1 span { color: var(--lime); font-family: var(--mono); font-size: 30px; }
 .stat b { display: block; font: 600 24px/1.1 var(--mono); letter-spacing: -.01em; }
 .stat b.hot { color: var(--lime); }
 .stat span { display: block; margin-top: 6px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--mut); }
+.formula-strip { font: 600 13px/1.5 var(--mono); color: var(--lime); margin: 16px 0 0; position: relative; }
 
 /* Model box */
 .model { border: 1px solid var(--line); background: var(--panel); margin-bottom: 24px; }
@@ -92,7 +93,7 @@ thead th {
   font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--mut);
   text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel2);
 }
-tbody td { padding: 13px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--panel2); }
 tbody tr.sel { background: #1a2013; box-shadow: inset 3px 0 0 var(--lime); }
@@ -107,7 +108,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .c-val { min-width: 240px; }
 .valbar { display: flex; align-items: center; gap: 10px; }
 .valbar .track { flex: 1; height: 8px; background: #2a3128; border-radius: 4px; overflow: hidden; min-width: 80px; }
-.valbar .fill { height: 100%; background: var(--lime); border-radius: 3px; }
+.valbar .fill { display: block; height: 100%; background: var(--lime); border-radius: 3px; }
 .valbar b { font: 600 14px var(--mono); white-space: nowrap; }
 .pill {
   display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
