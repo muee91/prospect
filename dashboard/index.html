@@ -20,12 +20,12 @@
       <p class="lede" id="lede"></p>
     </div>
     <div class="stats" id="stats"></div>
-    <p class="formula-strip">implied value = TVL × category multiple (empirical P50, shrunk) × growth × maturity × breadth × risk discount · bear / bull = shrunk P25 / P75</p>
+    <p class="formula-strip">implied value = pivot × category multiple at pivot × (TVL / pivot)^alpha × growth × maturity × breadth × risk discount · alpha fitted on listed peers · bear / bull = residual P25 / P75</p>
   </section>
 
   <section class="charts">
     <figure class="chart-box">
-      <figcaption><b>Category calibration</b><span>shrunk P25–P75 band, P50 dot · mcap/TVL of listed peers</span></figcaption>
+      <figcaption><b>Category calibration</b><span>shrunk P25–P75 band, P50 dot · multiple at pivot size</span></figcaption>
       <div id="chart-cal"></div>
     </figure>
     <figure class="chart-box">
@@ -37,7 +37,7 @@
   <section class="sandbox-strip" id="sandbox-strip">
     <span class="sandbox-label">Model sandbox — retune and the board re-ranks live:</span>
     <div class="sandbox">
-      <label>TVL exponent <input type="range" id="sb-exp" min="70" max="115" value="100" step="1"> <output id="sb-exp-v">1.00</output></label>
+      <label>TVL exponent <input type="range" id="sb-exp" min="30" max="100" value="52" step="1"> <output id="sb-exp-v">0.52</output></label>
       <label>Growth weight <input type="range" id="sb-growth" min="0" max="100" value="50" step="5"> <output id="sb-growth-v">0.50</output></label>
       <label>Risk penalty <input type="range" id="sb-risk" min="0" max="300" value="100" step="10"> <output id="sb-risk-v">1.0×</output></label>
       <button id="sb-reset" type="button">Reset</button>
@@ -179,7 +179,7 @@
   </section>
 
   <footer>
-    <p>Method: category multiples are calibrated from the snapshot’s own listed protocols (mcap/TVL quantiles in log space, shrunk toward the global distribution by sample size), then adjusted for seven-day growth (clamped −60…+150%), maturity, chain breadth and a risk discount from explicit flags. The backtest is leave-one-out: each listed protocol is priced by a calibration that never saw it. This radar estimates what a launch would be worth if the record stayed as it is; it does not predict whether or when a token launches. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
+    <p>Method: a log-log scale law is fitted on the snapshot’s own listed protocols (launch value ~ TVL^alpha, alpha = 0.52 here), category offsets are shrunk mean residuals, and bear/bull bands come from shrunk residual quantiles; then seven-day growth (clamped −60…+150%), maturity, chain breadth and a risk discount from explicit flags adjust each row. Curator TVL that is delegated vault assets, counted again at underlying protocols, is discounted and flagged. The backtest is leave-one-out: each listed protocol is priced by a fit that never saw it. This radar estimates what a launch would be worth if the record stayed as it is; it does not predict whether or when a token launches. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
     <p>Source: <span id="foot-source"></span> · Snapshot <span id="foot-asof"></span> · Model <span id="foot-model"></span> · Board and page generated from the same snapshot by Prospect’s program.</p>
   </footer>
 </main>

@@ -6,19 +6,20 @@
 
 Prospect is a pre-token launch radar: 198 protocols that record no token, ranked by calibrated implied launch value — each with bear/base/bull bands, a confidence grade, explicit risk flags, and a six-step farm plan routed over its cheapest-gas chain.
 
-## The model (radar-3)
+## The model (radar-4)
 
-Category multiples are not assumed. The snapshot's own listed protocols that record a market cap (128 of the 416 that trade) give an empirical mcap/TVL distribution per category; quantiles are computed in log space and shrunk toward the global distribution with weight n/(n+25) — the prior is chosen by leave-one-out cross-validation, because weaker shrinkage lets thin categories overfit and scores worse out of sample. Global P25/P50/P75 = 0.05×/0.21×/1.05×.
+Launch value is not proportional to TVL, and the snapshot's own listed protocols prove it: fitting log10(market cap) against log10(TVL) over the 128 listed protocols that record a market cap (of the 416 that trade) gives a scale exponent alpha = 0.52 — value grows with roughly the square root of TVL. radar-4 prices that law. Category offsets are the shrunk mean residuals of the regression (weight n/(n+25), so a category with one listed peer mostly borrows the market's offset), bear/bull bands come from the shrunk residual quantiles, and multiples are stated at the pivot size, the sample's median TVL of $32.6M. The global multiple at pivot is P25/P50/P75 = 0.08×/0.27×/1.04×.
 
 ```
-implied = TVL × category multiple (shrunk P50) × growth × maturity × breadth × risk discount
-bear    = implied × (shrunk P25 / shrunk P50)
-bull    = implied × (shrunk P75 / shrunk P50)
+implied = pivot × category multiple at pivot (P50) × (TVL / pivot)^alpha
+          × growth × maturity × breadth × risk discount
+bear    = implied × (P25 multiple / P50 multiple)
+bull    = implied × (P75 multiple / P50 multiple)
 ```
 
-Growth is the seven-day TVL change clamped to −60…+150% at half weight; maturity rises from 0.60 to 1.00 over three years without a token; breadth adds 2% per extra chain, to 20%. The risk discount prices explicit flags: a TVL spike over +80% in seven days costs 15%, a protocol under 90 days old 5%, missing 7-day or age data 3% each. Confidence grades A/B/C summarise data completeness and peer-sample size. No name is ever special-cased.
+Growth is the seven-day TVL change clamped to −60…+150% at half weight; maturity rises from 0.60 to 1.00 over three years without a token; breadth adds 2% per extra chain, to 20%. The risk discount prices explicit flags: a TVL spike over +80% in seven days costs 15%, a protocol under 90 days old 5%, missing 7-day or age data 3% each, an unverified parent 35%, and managed TVL — curator vault assets counted again at the underlying protocols — 30%. Confidence grades A/B/C summarise data completeness and peer-sample size. No name is ever special-cased.
 
-Before ranking anything pre-token, the model is backtested leave-one-out on the listed sample: each of the 128 listed protocols is priced as if pre-token by a calibration that never saw it, then held against the recorded market cap. Honestly, at 128 peers the category signal is weak and the full model only matches the naive TVL × global-median baseline out of sample (rank correlation 0.42 vs 0.42); the median miss is 5.1× and 35% land within 3×. What calibration adds is structure — bear–bull bands, confidence grades, risk flags — and the bands, not the point estimate, are the honest output. The 20 above-floor protocols carry a 0.65 risk discount for their unverified parent.
+Before ranking anything pre-token, the model is backtested leave-one-out on the listed sample: each of the 128 listed protocols is priced as if pre-token by a scale law and category offset that never saw it, then held against the recorded market cap. Honestly, the full model ranks no better than the naive TVL × global-median baseline out of sample (rank correlation 0.39 vs 0.42) — at 128 peers the category signal is weak. What the scale law buys is calibration: the median miss is 3.7× and 46% land within 3×, against 5.1× and 35% for the proportional-to-TVL model on the same test, and the head of the board stops being one giant TVL wearing a multiple. The bands, not the point estimate, are the honest output.
 
 ## Coverage
 

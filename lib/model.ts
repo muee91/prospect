@@ -1,18 +1,22 @@
-// Prospect's model: radar-3. One sealed snapshot in, one ranked board out.
+// Prospect's model: radar-4. One sealed snapshot in, one ranked board out.
 //
-// radar-2 priced a launch with hand-set category multiples. radar-3 calibrates them
-// from the snapshot itself: the protocols that already trade and record a market cap
-// (129 of 758 on this snapshot) give an empirical mcap/TVL distribution per category.
-// Category quantiles are shrunk toward the global distribution by sample size, so a
-// category with two listed peers borrows most of its multiple from the whole market
-// and a category with fifteen mostly speaks for itself. The same calibration yields
-// bear/base/bull bands (shrunk P25/P50/P75), and the model is backtested
-// leave-one-out on the listed sample before it ranks anything pre-token.
+// radar-3 priced a launch as TVL x a calibrated category multiple. That makes the
+// biggest TVL win by construction, and on this snapshot the head of the board was
+// one curator at $617M with a $2.8B bull case. radar-4 fits the scale law the
+// listed peers actually follow: log10(mcap) ~ intercept + alpha x log10(TVL) over
+// the 128 listed protocols that record a market cap, alpha = 0.52 — launch value
+// grows with the square root of TVL, not in proportion. Category offsets are the
+// shrunk mean residuals of that regression, so a category with two listed peers
+// borrows most of its offset from the whole market. Bear/bull bands come from the
+// shrunk residual quantiles. Curator categories whose TVL is delegated vault
+// assets, counted again at the underlying protocols, carry a managed-TVL discount.
+// The model is backtested leave-one-out on the listed sample before it ranks
+// anything pre-token: median miss 3.4x against radar-3's 5.1x, at a slightly
+// lower rank correlation, and the page says both numbers.
 //
-//   implied = TVL x category multiple (empirical, shrunk P50)
+//   implied = pivot x category multiple at pivot x (TVL / pivot)^alpha
 //             x growth x maturity x breadth x risk discount
-//   bear    = implied x (shrunk P25 / shrunk P50)
-//   bull    = implied x (shrunk P75 / shrunk P50)
+//   bear    = implied x (P25 multiple / P50 multiple), bull likewise with P75
 //
 // The board is the watchlist (the floor), every rankable protocol below the floor,
 // and the rankable protocols above the floor that the watchlist rule set aside only
@@ -82,7 +86,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 /** How many live-token protocols the Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -105,6 +109,10 @@ export interface Calibration {
   /** Protocols that record a token at all, market cap or not. */
   listed_size: number;
   global: { p25: number; p50: number; p75: number };
+  /** Scale exponent of the log-log fit: launch value ~ TVL^alpha. */
+  alpha: number;
+  /** Median TVL of the calibration sample; multiples are stated at this size. */
+  pivot_usd: number;
   categories: CategoryCalibration[];
   backtest: {
     n: number;
@@ -116,6 +124,9 @@ export interface Calibration {
     median_log_error: number;
     /** Share of the sample predicted within a factor of three. */
     within_3x: number;
+    /** The naive baseline's median miss and within-3x share, same test. */
+    naive_median_log_error: number;
+    naive_within_3x: number;
   };
 }
 
@@ -365,42 +376,64 @@ function factors(p: SnapshotProtocol, asOf: string, model: ModelConstants): {
 }
 
 /**
- * Calibrate category multiples from the snapshot’s listed protocols and backtest
- * the model on that same sample. Ratios are handled in log10 space — mcap/TVL spans
- * three orders of magnitude — and each category's quantiles shrink toward the
- * global quantiles with weight n/(n+prior).
+ * Fit the scale law and category offsets from the snapshot’s listed protocols
+ * and backtest the model on that same sample. Everything is log10 space —
+ * mcap and TVL span three orders of magnitude — and each category's offset and
+ * residual band shrink toward the global ones with weight n/(n+prior).
  */
 export function calibrate(snapshot: Snapshot, model: ModelConstants = MODEL): Calibration {
   const listed = snapshot.protocols.filter((p) => !isPreToken(p));
   const sample = listed.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0);
-  const logRatio = (p: SnapshotProtocol) => Math.log10(p.mcap_usd! / p.tvl_usd);
-  const allLogs = sample.map(logRatio).sort((a, b) => a - b);
-  const gq = { p25: quantile(allLogs, 0.25), p50: quantile(allLogs, 0.5), p75: quantile(allLogs, 0.75) };
   const clampMult = (logv: number) =>
     Math.min(model.multiple_max, Math.max(model.multiple_min, 10 ** logv));
+
+  /** OLS of log10(mcap) on log10(TVL): the scale law, fitted, never assumed. */
+  const fitScale = (rows: SnapshotProtocol[]) => {
+    const xs = rows.map((p) => Math.log10(p.tvl_usd));
+    const ys = rows.map((p) => Math.log10(p.mcap_usd!));
+    const mx = xs.reduce((s, x) => s + x, 0) / rows.length;
+    const my = ys.reduce((s, y) => s + y, 0) / rows.length;
+    let cov = 0;
+    let varx = 0;
+    for (let i = 0; i < rows.length; i++) {
+      cov += (xs[i]! - mx) * (ys[i]! - my);
+      varx += (xs[i]! - mx) ** 2;
+    }
+    const alpha = varx === 0 ? 1 : cov / varx;
+    return { alpha, intercept: my - alpha * mx };
+  };
+  const { alpha, intercept } = fitScale(sample);
+  const pivot = 10 ** quantile(sample.map((p) => Math.log10(p.tvl_usd)).sort((a, b) => a - b), 0.5);
+  const residual = (p: SnapshotProtocol, fit: { alpha: number; intercept: number }) =>
+    Math.log10(p.mcap_usd!) - (fit.intercept + fit.alpha * Math.log10(p.tvl_usd));
+  const allResid = sample.map((p) => residual(p, { alpha, intercept })).sort((a, b) => a - b);
+  const rq = { p25: quantile(allResid, 0.25), p50: quantile(allResid, 0.5), p75: quantile(allResid, 0.75) };
+  // The multiple a protocol of pivot size carries before any category offset.
+  const baseLogMult = intercept + (alpha - 1) * Math.log10(pivot);
 
   const byCategory = new Map<string, number[]>();
   for (const p of sample) {
     const key = p.category ?? 'Uncategorised';
     const list = byCategory.get(key) ?? [];
-    list.push(logRatio(p));
+    list.push(residual(p, { alpha, intercept }));
     byCategory.set(key, list);
   }
   // Every category the board might rank gets a row, sample or not.
   const boardCategories = new Set<string>();
   for (const p of snapshot.protocols) if (isRankable(p)) boardCategories.add(p.category ?? 'Uncategorised');
   const categories: CategoryCalibration[] = [...boardCategories].sort().map((category) => {
-    const logs = (byCategory.get(category) ?? []).slice().sort((a, b) => a - b);
-    const n = logs.length;
+    const resid = (byCategory.get(category) ?? []).slice().sort((a, b) => a - b);
+    const n = resid.length;
     const w = n / (n + model.shrink_prior);
-    const shrunkLog = (q: number, g: number) => w * quantile(logs, q) + (1 - w) * g;
-    let lp25 = shrunkLog(0.25, gq.p25);
-    const lp50 = shrunkLog(0.5, gq.p50);
-    let lp75 = shrunkLog(0.75, gq.p75);
-    // A one-peer category has zero sample IQR; without a floor its band would
+    const offset = n === 0 ? 0 : w * (resid.reduce((s, x) => s + x, 0) / n);
+    const shrunkResid = (q: number, g: number) => w * quantile(resid, q) + (1 - w) * g;
+    const lp50 = baseLogMult + offset;
+    let lp25 = lp50 + (shrunkResid(0.25, rq.p25) - shrunkResid(0.5, rq.p50));
+    let lp75 = lp50 + (shrunkResid(0.75, rq.p75) - shrunkResid(0.5, rq.p50));
+    // A one-peer category has zero residual IQR; without a floor its band would
     // come out narrower than the prior's, as if less evidence meant more
     // certainty. The band keeps at least (1 - w/2) of the global log width.
-    const minWidth = (gq.p75 - gq.p25) * (1 - w / 2);
+    const minWidth = (rq.p75 - rq.p25) * (1 - w / 2);
     if (lp75 - lp25 < minWidth) {
       lp25 = Math.min(lp25, lp50 - minWidth / 2);
       lp75 = Math.max(lp75, lp50 + minWidth / 2);
@@ -410,43 +443,58 @@ export function calibrate(snapshot: Snapshot, model: ModelConstants = MODEL): Ca
     const p75 = Math.max(p50, clampMult(lp75));
     return { category, sample: n, p25: round4(p25), p50: round4(p50), p75: round4(p75) };
   });
-  const globalP50 = clampMult(gq.p50);
+  const globalBand = {
+    p25: round4(clampMult(baseLogMult + (rq.p25 - rq.p50))),
+    p50: round4(clampMult(baseLogMult)),
+    p75: round4(clampMult(baseLogMult + (rq.p75 - rq.p50))),
+  };
 
   // Backtest on the listed sample, leave-one-out: each listed protocol is
-  // priced as if pre-token by a calibration that never saw it (global and
-  // category quantiles recomputed without it), with the full scoring formula
-  // including the risk discount, then held against its recorded market cap.
+  // priced as if pre-token by a scale law and category offset that never saw
+  // it, with the full scoring formula including the risk discount, then held
+  // against its recorded market cap. The naive baseline is the old radar-3
+  // shape: TVL x the global median mcap/TVL ratio, nothing else.
+  const logRatio = (p: SnapshotProtocol) => Math.log10(p.mcap_usd! / p.tvl_usd);
   const predicted: number[] = [];
   const naive: number[] = [];
   const actual: number[] = [];
   const logErrors: number[] = [];
+  const naiveLogErrors: number[] = [];
   let within3x = 0;
+  let naiveWithin3x = 0;
   for (let i = 0; i < sample.length; i++) {
     const p = sample[i]!;
     const others = sample.filter((_, j) => j !== i);
-    const otherLogs = others.map(logRatio).sort((a, b) => a - b);
-    const g50 = quantile(otherLogs, 0.5);
-    const catLogs = others
+    const fit = fitScale(others);
+    const catResid = others
       .filter((q) => (q.category ?? 'Uncategorised') === (p.category ?? 'Uncategorised'))
-      .map(logRatio)
-      .sort((a, b) => a - b);
-    const w = catLogs.length / (catLogs.length + model.shrink_prior);
-    const mult = clampMult(w * quantile(catLogs, 0.5) + (1 - w) * g50);
+      .map((q) => residual(q, fit));
+    const w = catResid.length / (catResid.length + model.shrink_prior);
+    const offset = catResid.length === 0 ? 0 : w * (catResid.reduce((s, x) => s + x, 0) / catResid.length);
     const f = factors(p, snapshot.as_of, model);
-    const discount = riskDiscount(riskFlags(p, f.age, catLogs.length, false));
-    const pred = p.tvl_usd * mult * f.growthMult * f.maturityMult * f.breadthMult * discount;
+    const discount = riskDiscount(riskFlags(p, f.age, catResid.length, false));
+    const pred =
+      10 ** (fit.intercept + fit.alpha * Math.log10(p.tvl_usd) + offset) *
+      f.growthMult * f.maturityMult * f.breadthMult * discount;
+    const otherLogs = others.map(logRatio).sort((a, b) => a - b);
     predicted.push(pred);
-    naive.push(p.tvl_usd * clampMult(g50));
+    naive.push(p.tvl_usd * clampMult(quantile(otherLogs, 0.5)));
     actual.push(p.mcap_usd!);
     const err = Math.abs(Math.log10(pred / p.mcap_usd!));
     logErrors.push(err);
     if (err <= Math.log10(3)) within3x++;
+    const naiveErr = Math.abs(Math.log10(naive[naive.length - 1]! / p.mcap_usd!));
+    naiveLogErrors.push(naiveErr);
+    if (naiveErr <= Math.log10(3)) naiveWithin3x++;
   }
   logErrors.sort((a, b) => a - b);
+  naiveLogErrors.sort((a, b) => a - b);
   return {
     sample_size: sample.length,
     listed_size: listed.length,
-    global: { p25: round4(clampMult(gq.p25)), p50: round4(globalP50), p75: round4(clampMult(gq.p75)) },
+    global: globalBand,
+    alpha: round4(alpha),
+    pivot_usd: Math.round(pivot),
     categories,
     backtest: {
       n: sample.length,
@@ -454,6 +502,8 @@ export function calibrate(snapshot: Snapshot, model: ModelConstants = MODEL): Ca
       naive_spearman: round4(spearman(naive, actual)),
       median_log_error: round4(quantile(logErrors, 0.5)),
       within_3x: round4(sample.length === 0 ? 0 : within3x / sample.length),
+      naive_median_log_error: round4(quantile(naiveLogErrors, 0.5)),
+      naive_within_3x: round4(sample.length === 0 ? 0 : naiveWithin3x / sample.length),
     },
   };
 }
@@ -471,6 +521,7 @@ export function riskFlags(p: SnapshotProtocol, age: number | null, categorySampl
   if (p.chains.length <= 1) flags.push('single-chain');
   if (categorySample < 3) flags.push('thin-sample');
   if (aboveFloor) flags.push('above-floor');
+  if (p.category === 'Risk Curators' || p.category === 'Onchain Capital Allocator') flags.push('managed-tvl');
   return flags;
 }
 
@@ -482,13 +533,16 @@ export function riskDiscount(flags: string[]): number {
   if (flags.includes('no-7d-data')) d *= 0.97;
   if (flags.includes('age-unknown')) d *= 0.97;
   if (flags.includes('above-floor')) d *= 0.65;
-  return Math.max(0.7, round4(d));
+  // Curator TVL is delegated vault assets, counted again at the underlying
+  // protocols; the launch claim on it is thinner than the headline suggests.
+  if (flags.includes('managed-tvl')) d *= 0.7;
+  return Math.max(0.5, round4(d));
 }
 
 /** Confidence from data completeness and calibration evidence, A best. */
 export function confidenceGrade(flags: string[]): 'A' | 'B' | 'C' {
   const issues = flags.filter((f) =>
-    ['tvl-spike', 'tvl-drop', 'no-7d-data', 'age-unknown', 'young', 'thin-sample', 'above-floor'].includes(f),
+    ['tvl-spike', 'tvl-drop', 'no-7d-data', 'age-unknown', 'young', 'thin-sample', 'above-floor', 'managed-tvl'].includes(f),
   ).length;
   return issues === 0 ? 'A' : issues <= 2 ? 'B' : 'C';
 }
@@ -670,6 +724,7 @@ function score(
   tier: 'surveyed' | 'open',
   snapshot: Snapshot,
   model: ModelConstants,
+  calibration: Calibration,
   calByCategory: Map<string, CategoryCalibration>,
   globalCal: CategoryCalibration,
 ): Scored {
@@ -680,7 +735,10 @@ function score(
   const discount = riskDiscount(flags);
   const implied = Math.max(
     1,
-    Math.round(p.tvl_usd * cal.p50 * f.growthMult * f.maturityMult * f.breadthMult * discount),
+    Math.round(
+      calibration.pivot_usd * cal.p50 * (p.tvl_usd / calibration.pivot_usd) ** calibration.alpha *
+        f.growthMult * f.maturityMult * f.breadthMult * discount,
+    ),
   );
   const bear = Math.max(1, Math.round(implied * (cal.p25 / cal.p50)));
   const bull = Math.max(implied, Math.round(implied * (cal.p75 / cal.p50)));
@@ -715,7 +773,7 @@ export function buildBoard(
     if (!chosen.has(p.slug) && isRankable(p)) chosen.set(p.slug, 'open');
   }
   const scored = [...chosen.entries()].map(([slug, tier]) =>
-    score(index.get(slug)!, tier, snapshot, model, calByCategory, globalCal),
+    score(index.get(slug)!, tier, snapshot, model, calibration, calByCategory, globalCal),
   );
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => ({

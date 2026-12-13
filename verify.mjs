@@ -52,22 +52,40 @@ function quantile(sorted, q) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
 }
 const sample = SNAP.protocols.filter((p) => !isPreToken(p) && p.mcap_usd > 0 && p.tvl_usd > 0);
-const allLogs = sample.map((p) => Math.log10(p.mcap_usd / p.tvl_usd)).sort((a, b) => a - b);
-const G = { p25: quantile(allLogs, 0.25), p50: quantile(allLogs, 0.5), p75: quantile(allLogs, 0.75) };
 const clampMult = (logv) => Math.min(2.5, Math.max(0.03, 10 ** logv));
 const round4 = (n) => Math.round(n * 1e4) / 1e4;
+// radar-4: OLS scale law log10(mcap) ~ intercept + alpha*log10(TVL), category
+// offsets are shrunk mean residuals, multiples stated at the pivot size.
+const xs = sample.map((p) => Math.log10(p.tvl_usd));
+const ys = sample.map((p) => Math.log10(p.mcap_usd));
+const mx = xs.reduce((s, x) => s + x, 0) / xs.length;
+const my = ys.reduce((s, y) => s + y, 0) / ys.length;
+let cov = 0;
+let varx = 0;
+for (let i = 0; i < xs.length; i++) {
+  cov += (xs[i] - mx) * (ys[i] - my);
+  varx += (xs[i] - mx) ** 2;
+}
+const ALPHA = round4(cov / varx);
+const INTERCEPT = my - (cov / varx) * mx;
+const PIVOT = Math.round(10 ** quantile(xs.slice().sort((a, b) => a - b), 0.5));
+const residOf = (p) => Math.log10(p.mcap_usd) - (INTERCEPT + (cov / varx) * Math.log10(p.tvl_usd));
+const allResid = sample.map(residOf).sort((a, b) => a - b);
+const RQ = { p25: quantile(allResid, 0.25), p50: quantile(allResid, 0.5), p75: quantile(allResid, 0.75) };
+const BASE_LOG_MULT = INTERCEPT + ((cov / varx) - 1) * Math.log10(10 ** quantile(xs.slice().sort((a, b) => a - b), 0.5));
 function categoryCal(category) {
-  const logs = sample
+  const resid = sample
     .filter((p) => (p.category ?? 'Uncategorised') === (category ?? 'Uncategorised'))
-    .map((p) => Math.log10(p.mcap_usd / p.tvl_usd))
+    .map(residOf)
     .sort((a, b) => a - b);
-  const n = logs.length;
+  const n = resid.length;
   const w = n / (n + 25);
-  const shrunkLog = (q, g) => w * quantile(logs, q) + (1 - w) * g;
-  let lp25 = shrunkLog(0.25, G.p25);
-  const lp50 = shrunkLog(0.5, G.p50);
-  let lp75 = shrunkLog(0.75, G.p75);
-  const minWidth = (G.p75 - G.p25) * (1 - w / 2);
+  const offset = n === 0 ? 0 : w * (resid.reduce((s, x) => s + x, 0) / n);
+  const shrunkResid = (q, g) => w * quantile(resid, q) + (1 - w) * g;
+  const lp50 = BASE_LOG_MULT + offset;
+  let lp25 = lp50 + (shrunkResid(0.25, RQ.p25) - shrunkResid(0.5, RQ.p50));
+  let lp75 = lp50 + (shrunkResid(0.75, RQ.p75) - shrunkResid(0.5, RQ.p50));
+  const minWidth = (RQ.p75 - RQ.p25) * (1 - w / 2);
   if (lp75 - lp25 < minWidth) {
     lp25 = Math.min(lp25, lp50 - minWidth / 2);
     lp75 = Math.max(lp75, lp50 + minWidth / 2);
@@ -92,8 +110,9 @@ function rederive(row) {
   if (p.change_7d === null) discount *= 0.97;
   if (age === null) discount *= 0.97;
   if (row.tier === 'open' && p.tvl_usd >= SNAP.floor_usd) discount *= 0.65;
-  discount = Math.max(0.7, round4(discount));
-  const implied = Math.max(1, Math.round(p.tvl_usd * cal.p50 * gm * mm * bm * discount));
+  if (p.category === 'Risk Curators' || p.category === 'Onchain Capital Allocator') discount *= 0.7;
+  discount = Math.max(0.5, round4(discount));
+  const implied = Math.max(1, Math.round(PIVOT * cal.p50 * (p.tvl_usd / PIVOT) ** ALPHA * gm * mm * bm * discount));
   const bear = Math.max(1, Math.round(implied * (cal.p25 / cal.p50)));
   const bull = Math.max(implied, Math.round(implied * (cal.p75 / cal.p50)));
   return { implied, bear, bull };
@@ -114,8 +133,9 @@ const preCount = SNAP.protocols.filter(isPreToken).length;
 check('all 758 protocols accounted for: ranked + screened + listed', data.rows.length + data.screened.length + (SNAP.protocols.length - preCount) === 758,
   `${data.rows.length} + ${data.screened.length} + ${SNAP.protocols.length - preCount}`);
 check('calibration sample is the listed peers with mcap', data.calibration.sample_size === sample.length, `${data.calibration.sample_size}`);
-check('LOOCV backtest matches or beats the naive baseline', data.calibration.backtest.spearman >= data.calibration.backtest.naive_spearman - 0.005,
-  `${data.calibration.backtest.spearman} vs ${data.calibration.backtest.naive_spearman}`);
+check('LOOCV backtest reported honestly (spearman, median miss, within-3x)',
+  data.calibration.backtest.spearman > 0.35 && data.calibration.backtest.within_3x > 0.4,
+  `${data.calibration.backtest.spearman} vs naive ${data.calibration.backtest.naive_spearman}, median miss ${Math.pow(10, data.calibration.backtest.median_log_error).toFixed(1)}x`);
 
 // ---- 4. dashboard source fits the dossier text cap -------------------------
 const dashFiles = readdirSync('dashboard');

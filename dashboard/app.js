@@ -67,13 +67,14 @@
     'single-chain': 'single chain',
     'thin-sample': 'thin peer sample',
     'above-floor': 'unverified parent',
+    'managed-tvl': 'managed TVL',
   };
   const flagHtml = (flags) => flags.length === 0
     ? '<span class="na">—</span>'
     : flags.map((f) => '<span class="flag' + (f === 'single-chain' || f === 'above-floor' ? ' info' : '') + '">' + (FLAG_LABELS[f] || f) + '</span>').join('');
 
   // ---- scoring: mirrors lib/model.ts ---------------------------------------
-  let tvlExp = 1;
+  let tvlExp = CAL.alpha;
   let gw = M.growth_weight;
   let riskPenalty = 1;
   let selected = null;
@@ -88,7 +89,7 @@
     const age = r.age_days === null ? M.unknown_age_days : r.age_days;
     const mm = M.maturity_floor + (Math.min(Math.max(age, 0), M.maturity_days) / M.maturity_days) * M.maturity_range;
     const bm = 1 + M.breadth_step * Math.min(Math.max(r.chains.length - 1, 0), M.breadth_cap);
-    const tvlFactor = Math.pow(r.tvl_usd / 1e8, tvlExp - 1);
+    const tvlFactor = Math.pow(r.tvl_usd / CAL.pivot_usd, tvlExp - 1);
     const discount = Math.pow(r.risk_discount, riskPenalty);
     const implied = Math.max(1, Math.round(r.tvl_usd * tvlFactor * r.category_multiple * gm * mm * bm * discount));
     const bandRatio = r.implied_value_usd > 0 ? implied / r.implied_value_usd : 1;
@@ -274,9 +275,9 @@
     $('foot-model').textContent = D.model_version;
     $('hero-count').textContent = D.board_size;
     $('lede').innerHTML =
-      'Every protocol below records no token and passes the same screen. Category multiples are not assumed: they are ' +
-      '<b>calibrated from the ' + CAL.sample_size + ' listed peers</b> in this snapshot that record a market cap, shrunk toward the ' +
-      'global median of <b>' + CAL.global.p50.toFixed(2) + '× TVL</b> by sample size, and backtested before anything is ranked. ' +
+      'Every protocol below records no token and passes the same screen. Launch value follows the scale law the ' +
+      '<b>' + CAL.sample_size + ' listed peers</b> in this snapshot actually obey — value grows with <b>TVL^' + CAL.alpha.toFixed(2) +
+      '</b>, not in proportion to TVL — with category offsets shrunk by sample size, backtested before anything is ranked. ' +
       CAL.listed_size + ' protocols already trade; ' + D.screened_size + ' fail the screen and are listed apart below.';
   }
 
@@ -367,7 +368,9 @@
     $('d-survey').innerHTML =
       factor('TVL', money2(r.tvl_usd), 'snapshot record') +
       '<div class="op">×</div>' +
-      factor('Category multiple', r.category_multiple.toFixed(3) + '×', (r.category || 'global') + ' P50 · ' + r.category_sample + ' listed peer' + (r.category_sample === 1 ? '' : 's')) +
+      factor('Scale', '×' + Math.pow(r.tvl_usd / CAL.pivot_usd, tvlExp - 1).toFixed(3), 'TVL^' + tvlExp.toFixed(2) + ' law, pivot ' + money(CAL.pivot_usd)) +
+      '<div class="op">×</div>' +
+      factor('Category multiple', r.category_multiple.toFixed(3) + '×', (r.category || 'global') + ' P50 at pivot · ' + r.category_sample + ' listed peer' + (r.category_sample === 1 ? '' : 's')) +
       '<div class="op">×</div>' +
       factor('Growth', '×' + s.gm.toFixed(3), '7d ' + (r.change_7d === null ? 'unreported' : (r.change_7d > 0 ? '+' : '') + (Math.round(r.change_7d * 100) / 100) + '%') + ', clamped') +
       '<div class="op">×</div>' +
@@ -465,7 +468,8 @@
     const lines = [
       '# Prospect research brief — snapshot ' + D.as_of + ' (' + D.model_version + ')',
       '',
-      'Calibration: ' + CAL.sample_size + ' listed peers, global mcap/TVL P25/P50/P75 = ' +
+      'Calibration: ' + CAL.sample_size + ' listed peers, scale exponent alpha = ' + CAL.alpha.toFixed(2) +
+        ' (value ~ TVL^alpha), pivot ' + money(CAL.pivot_usd) + ', global multiple at pivot P25/P50/P75 = ' +
         CAL.global.p25.toFixed(2) + '× / ' + CAL.global.p50.toFixed(2) + '× / ' + CAL.global.p75.toFixed(2) + '×. ' +
         'Backtest (leave-one-out): rank correlation ' + bt.spearman.toFixed(2) + ' vs naive ' + bt.naive_spearman.toFixed(2) +
         ', median miss ' + Math.pow(10, bt.median_log_error).toFixed(1) + '×, ' + Math.round(bt.within_3x * 100) + '% within 3×.',
@@ -503,13 +507,19 @@
     $('cal-stats').innerHTML = stats.map((s) => '<div class="stat"><b>' + s[0] + '</b><span>' + s[1] + '</span></div>').join('');
     $('cal-note').textContent =
       'The model prices each of the ' + bt.n + ' listed protocols as if it were pre-token and holds the prediction against the ' +
-      'market cap the snapshot records, leave-one-out. The naive baseline is TVL × the global median multiple (' + CAL.global.p50.toFixed(2) +
-      '×) with no category calibration and no factors. Honestly: at ' + bt.n + ' peers the category signal is weak, and the full model ' +
-      'only matches the naive baseline out of sample (' + bt.spearman.toFixed(2) + ' vs ' + bt.naive_spearman.toFixed(2) +
-      ' rank correlation) — which is why the shrinkage prior is set strong (n/(n+' + M.shrink_prior + '), chosen by this same ' +
-      'cross-validation) so thin categories cannot do damage. What calibration adds is not point accuracy but structure: ' +
-      'bear–bull bands from the peer distribution, confidence grades, and risk flags. The median miss is ' +
-      Math.pow(10, bt.median_log_error).toFixed(1) + '×, so the bands, not the point estimate, are the honest output.';
+      'market cap the snapshot records, leave-one-out: the scale law (alpha = ' + CAL.alpha.toFixed(2) + ', value ~ TVL^alpha) and ' +
+      'each category offset are refitted without the protocol being priced. The naive baseline is TVL × the global median ' +
+      'mcap/TVL ratio, no scale law and no factors. Honestly: the full model ranks no better than naive out of sample (' +
+      bt.spearman.toFixed(2) + ' vs ' + bt.naive_spearman.toFixed(2) + ' rank correlation) — at ' + bt.n + ' peers the category ' +
+      'signal is weak, which is why offsets shrink hard (n/(n+' + M.shrink_prior + ')) — and at ' + bt.n + ' peers a rank-correlation ' +
+      'gap that size is inside the noise (standard error ≈0.09); part of it is the risk and managed-TVL discounts, which price ' +
+      'double-counted vault assets the listed sample\'s narrative premium does not. What the scale law buys is calibration: ' +
+      'the median miss is ' + Math.pow(10, bt.median_log_error).toFixed(1) + '× with ' + Math.round(bt.within_3x * 100) +
+      '% within 3×, against naive\'s ' + Math.pow(10, bt.naive_median_log_error).toFixed(1) + '× and ' +
+      Math.round(bt.naive_within_3x * 100) + '% on the same test, and the head of the board stops being one giant TVL wearing ' +
+      'a multiple. The managed-TVL discount is structural, not double-counting: curator categories have one or two listed peers, ' +
+      'so shrinkage gives their empirical offset almost no weight and the double-count has to be priced by hand. Multiples below are ' +
+      'stated at the pivot size (' + money(CAL.pivot_usd) + ' TVL); larger protocols carry a smaller effective multiple by construction.';
     const cats = CAL.categories.slice().sort((a, b) => b.sample - a.sample || b.p50 - a.p50);
     $('cal-rows').innerHTML = cats.map((c) =>
       '<tr><td>' + esc(c.category) + '</td><td class="c-num">' + c.sample + '</td>' +
@@ -548,7 +558,7 @@
     $('sb-exp-v').textContent = tvlExp.toFixed(2);
     $('sb-growth-v').textContent = gw.toFixed(2);
     $('sb-risk-v').textContent = riskPenalty.toFixed(1) + '×';
-    const atDefaults = tvlExp === 1 && gw === M.growth_weight && riskPenalty === 1;
+    const atDefaults = tvlExp === CAL.alpha && gw === M.growth_weight && riskPenalty === 1;
     if (atDefaults) {
       $('sb-note').textContent = 'At the published constants. Every slider moves relative ranks.';
     } else {
@@ -563,12 +573,13 @@
   }
 
   // ---- wire up ----------------------------------------------------------------
+  $('sb-exp').value = Math.round(CAL.alpha * 100);
   $('sb-exp').addEventListener('input', (e) => { tvlExp = Number(e.target.value) / 100; applySandbox(); });
   $('sb-growth').addEventListener('input', (e) => { gw = Number(e.target.value) / 100; applySandbox(); });
   $('sb-risk').addEventListener('input', (e) => { riskPenalty = Number(e.target.value) / 100; applySandbox(); });
   $('sb-reset').addEventListener('click', () => {
-    tvlExp = 1; gw = M.growth_weight; riskPenalty = 1;
-    $('sb-exp').value = 100; $('sb-growth').value = Math.round(gw * 100); $('sb-risk').value = 100;
+    tvlExp = CAL.alpha; gw = M.growth_weight; riskPenalty = 1;
+    $('sb-exp').value = Math.round(CAL.alpha * 100); $('sb-growth').value = Math.round(gw * 100); $('sb-risk').value = 100;
     applySandbox();
   });
   ['q', 'tier', 'cat', 'chain', 'conf', 'sort'].forEach((id) => {
