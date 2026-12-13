@@ -1,7 +1,7 @@
 // Prospect — a pre-token claim map for token-radar-01 (Node 22, standard library only).
 //
 // The program reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>),
-// scores every pre-token protocol with the radar-2 model in lib/model.ts, writes the ranked
+// scores every pre-token protocol with the radar-3 model in lib/model.ts, writes the ranked
 // board to /output/board.json, and copies this repository's dashboard/ and screenshots/ to
 // /output. Last, it writes /output/dossier.json, the summary the judge reads, with the
 // vendored make.fun library.
@@ -73,7 +73,7 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
-  process.stderr.write(`prospect: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the claim map, a claim file and a filtered map\n`);
+  process.stderr.write(`prospect: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 4: overview, detail, portfolio and calibration\n`);
   process.exit(1);
 }
 for (const name of shots) {
