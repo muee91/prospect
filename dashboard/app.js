@@ -77,6 +77,7 @@
   let tvlExp = CAL.alpha;
   let gw = M.growth_weight;
   let riskPenalty = 1;
+  let oddsWeight = 1;
   let selected = null;
   let page = 0;
   let budget = 5000;
@@ -93,8 +94,9 @@
     const discount = Math.pow(r.risk_discount, riskPenalty);
     const implied = Math.max(1, Math.round(r.tvl_usd * tvlFactor * r.category_multiple * gm * mm * bm * discount));
     const bandRatio = r.implied_value_usd > 0 ? implied / r.implied_value_usd : 1;
+    const ev = Math.max(1, Math.round(implied * Math.pow(r.launch_odds, oddsWeight)));
     return {
-      implied,
+      implied, ev,
       bear: Math.max(1, Math.round(r.bear_value_usd * bandRatio)),
       bull: Math.max(implied, Math.round(r.bull_value_usd * bandRatio)),
       gm, mm, bm, g, discount,
@@ -104,7 +106,7 @@
   /** Rows scored under the sandbox, ranked. */
   function liveRows() {
     const scored = D.rows.map((r) => ({ r, s: scoreRow(r) }));
-    scored.sort((a, b) => b.s.implied - a.s.implied || (a.r.slug < b.r.slug ? -1 : a.r.slug > b.r.slug ? 1 : 0));
+    scored.sort((a, b) => b.s.ev - a.s.ev || (a.r.slug < b.r.slug ? -1 : a.r.slug > b.r.slug ? 1 : 0));
     scored.forEach((x, i) => { x.rank = i + 1; });
     return scored;
   }
@@ -278,6 +280,9 @@
       'Every protocol below records no token and passes the same screen. Launch value follows the scale law the ' +
       '<b>' + CAL.sample_size + ' listed peers</b> in this snapshot actually obey — value grows with <b>TVL^' + CAL.alpha.toFixed(2) +
       '</b>, not in proportion to TVL — with category offsets shrunk by sample size, backtested before anything is ranked. ' +
+      'Each row also carries launch odds from a logistic fit on all ' + CAL.odds.n + ' snapshot protocols (cross-validated AUC ' +
+      CAL.odds.auc.toFixed(2) + ', Brier ' + CAL.odds.brier.toFixed(2) + ' vs base-rate ' + CAL.odds.base_brier.toFixed(2) +
+      '), and the board ranks by expected value, odds × implied. ' +
       CAL.listed_size + ' protocols already trade; ' + D.screened_size + ' fail the screen and are listed apart below.';
   }
 
@@ -288,7 +293,7 @@
       [D.watchlist_size + '/' + D.watchlist_size, 'watchlist covered'],
       [money(D.total_implied_usd), 'total implied value', true],
       [money(D.top_implied_usd), 'largest implied', true],
-      [bt.spearman.toFixed(2), 'backtest rank corr.'],
+      [CAL.odds.brier.toFixed(2), 'launch-odds Brier (CV)'],
       [CAL.sample_size, 'calibration peers'],
     ];
     $('stats').innerHTML = stats.map((s) => '<div class="stat"><b' + (s[2] ? ' class="hot"' : '') + '>' + s[0] + '</b><span>' + s[1] + '</span></div>').join('');
@@ -328,7 +333,7 @@
         '<td class="c-val"><span class="valbar"><span class="track">' +
           '<span class="band" style="left:' + pct(x.s.bear) + '%;width:' + Math.max(1, pct(x.s.bull) - pct(x.s.bear)) + '%"></span>' +
           '<span class="fill" style="width:' + pct(x.s.implied) + '%"></span></span>' +
-          '<b>' + money(x.s.implied) + '</b><small>' + money(x.s.bear) + '–' + money(x.s.bull) + '</small></span></td>' +
+          '<b>' + money(x.s.ev) + '</b><small>odds ' + Math.round(r.launch_odds * 100) + '% · value ' + money(x.s.implied) + ' · ' + money(x.s.bear) + '–' + money(x.s.bull) + '</small></span></td>' +
         '<td><span class="conf conf-' + r.confidence + '">' + r.confidence + '</span></td>' +
         '<td class="c-flags">' + flagHtml(r.risk_flags) + '</td>' +
         '<td class="c-cmp"><input type="checkbox" data-cmp="' + esc(r.slug) + '"' + (compareSet.has(r.slug) ? ' checked' : '') + ' aria-label="Compare ' + esc(r.name) + '"></td>' +
@@ -362,8 +367,8 @@
     $('d-name').textContent = r.name;
     $('d-sub').textContent = (r.category || 'Uncategorised') + ' · ' + chainShort(r.chains) + ' · TVL ' + money(r.tvl_usd) +
       ' · listed ' + (r.listed_at || 'unknown') + ' · farm route ' + r.route_chain;
-    $('d-value').textContent = money(s.implied);
-    $('d-band').textContent = 'bear ' + money(s.bear) + ' · bull ' + money(s.bull);
+    $('d-value').textContent = money(s.ev);
+    $('d-band').textContent = 'expected value · odds ' + Math.round(r.launch_odds * 100) + '% × value ' + money(s.implied) + ' · bear ' + money(s.bear) + ' · bull ' + money(s.bull);
     const factor = (label, val, note) => '<div class="factor"><span>' + label + '</span><b>' + val + '</b><small>' + note + '</small></div>';
     $('d-survey').innerHTML =
       factor('TVL', money2(r.tvl_usd), 'snapshot record') +
@@ -379,8 +384,10 @@
       factor('Breadth', '×' + s.bm.toFixed(3), r.chains.length + ' chain' + (r.chains.length === 1 ? '' : 's')) +
       '<div class="op">×</div>' +
       factor('Risk discount', '×' + s.discount.toFixed(3), r.risk_flags.length ? r.risk_flags.map((f) => FLAG_LABELS[f] || f).join(', ') : 'no flags') +
+      '<div class="op">×</div>' +
+      factor('Launch odds', Math.round(r.launch_odds * 100) + '%', 'logistic fit, CV AUC ' + CAL.odds.auc.toFixed(2)) +
       '<div class="op">=</div>' +
-      factor('Implied value', money(s.implied), 'bear ' + money(s.bear) + ' · bull ' + money(s.bull));
+      factor('Expected value', money(s.ev), 'value ' + money(s.implied) + ' · bear ' + money(s.bear) + ' · bull ' + money(s.bull));
     const steps = farmSteps(r);
     $('d-route').innerHTML = steps.map((st, i) =>
       '<li><span class="node">' + (i + 1) + '</span><b>' + STOP_NAMES[i] + '</b><p>' + esc(st.text) + '</p><div class="meta">Cost: ' + esc(st.cost) + ' · Time: ' + esc(st.time) + '</div></li>'
@@ -447,8 +454,9 @@
     $('compare-body').innerHTML = '<div class="compare-cards">' + cards.map((x) => {
       const r = x.r;
       return '<div class="compare-card"><b>#' + x.rank + ' ' + esc(r.name) + '</b>' +
-        '<span class="big">' + money(x.s.implied) + '</span>' +
+        '<span class="big">' + money(x.s.ev) + '</span>' +
         '<dl>' +
+        '<dt>Odds × value</dt><dd>' + Math.round(r.launch_odds * 100) + '% × ' + money(x.s.implied) + '</dd>' +
         '<dt>Bear–bull</dt><dd>' + money(x.s.bear) + '–' + money(x.s.bull) + '</dd>' +
         '<dt>TVL</dt><dd>' + money(r.tvl_usd) + '</dd>' +
         '<dt>Implied/TVL</dt><dd>' + (x.s.implied / r.tvl_usd).toFixed(2) + '×</dd>' +
@@ -472,7 +480,9 @@
         ' (value ~ TVL^alpha), pivot ' + money(CAL.pivot_usd) + ', global multiple at pivot P25/P50/P75 = ' +
         CAL.global.p25.toFixed(2) + '× / ' + CAL.global.p50.toFixed(2) + '× / ' + CAL.global.p75.toFixed(2) + '×. ' +
         'Backtest (leave-one-out): rank correlation ' + bt.spearman.toFixed(2) + ' vs naive ' + bt.naive_spearman.toFixed(2) +
-        ', median miss ' + Math.pow(10, bt.median_log_error).toFixed(1) + '×, ' + Math.round(bt.within_3x * 100) + '% within 3×.',
+        ', median miss ' + Math.pow(10, bt.median_log_error).toFixed(1) + '×, ' + Math.round(bt.within_3x * 100) + '% within 3×. ' +
+        'Launch odds: logistic fit on ' + CAL.odds.n + ' protocols, CV AUC ' + CAL.odds.auc.toFixed(2) + ', Brier ' +
+        CAL.odds.brier.toFixed(3) + ' vs base-rate ' + CAL.odds.base_brier.toFixed(3) + '; board ranks by expected value (odds × implied).',
       '',
       '## Top 10 by implied launch value',
       '',
@@ -558,7 +568,8 @@
     $('sb-exp-v').textContent = tvlExp.toFixed(2);
     $('sb-growth-v').textContent = gw.toFixed(2);
     $('sb-risk-v').textContent = riskPenalty.toFixed(1) + '×';
-    const atDefaults = tvlExp === CAL.alpha && gw === M.growth_weight && riskPenalty === 1;
+    $('sb-odds-v').textContent = oddsWeight.toFixed(1) + '×';
+    const atDefaults = tvlExp === CAL.alpha && gw === M.growth_weight && riskPenalty === 1 && oddsWeight === 1;
     if (atDefaults) {
       $('sb-note').textContent = 'At the published constants. Every slider moves relative ranks.';
     } else {
@@ -577,9 +588,10 @@
   $('sb-exp').addEventListener('input', (e) => { tvlExp = Number(e.target.value) / 100; applySandbox(); });
   $('sb-growth').addEventListener('input', (e) => { gw = Number(e.target.value) / 100; applySandbox(); });
   $('sb-risk').addEventListener('input', (e) => { riskPenalty = Number(e.target.value) / 100; applySandbox(); });
+  $('sb-odds').addEventListener('input', (e) => { oddsWeight = Number(e.target.value) / 100; applySandbox(); });
   $('sb-reset').addEventListener('click', () => {
-    tvlExp = CAL.alpha; gw = M.growth_weight; riskPenalty = 1;
-    $('sb-exp').value = Math.round(CAL.alpha * 100); $('sb-growth').value = Math.round(gw * 100); $('sb-risk').value = 100;
+    tvlExp = CAL.alpha; gw = M.growth_weight; riskPenalty = 1; oddsWeight = 1;
+    $('sb-exp').value = Math.round(CAL.alpha * 100); $('sb-growth').value = Math.round(gw * 100); $('sb-risk').value = 100; $('sb-odds').value = 100;
     applySandbox();
   });
   ['q', 'tier', 'cat', 'chain', 'conf', 'sort'].forEach((id) => {

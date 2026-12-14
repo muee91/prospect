@@ -24,6 +24,14 @@
 // too, flagged, never hidden: 198 rows on this snapshot. 144 pre-token protocols
 // fail the screen itself and are listed with reasons; 416 already trade.
 //
+// Value is only half the question; the other half is whether a token launches
+// at all. A logistic odds model fitted on the whole snapshot (416 protocols
+// already trade, 342 record no token) prices that from log TVL, the category's
+// shrunk launch rate, chain count, age and seven-day change, cross-validated
+// honestly (AUC and Brier against the base rate). The board ranks by expected
+// value, implied x odds, and keeps both numbers on every row. Odds here are an
+// association inside one snapshot, not a launch date.
+//
 // No protocol name is ever special-cased: the same function scores every row, and
 // the dashboard re-runs it live from the same constants and calibration.
 
@@ -86,7 +94,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-4';
+export const MODEL_VERSION = 'radar-5';
 
 /** How many live-token protocols the Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -109,6 +117,8 @@ export interface Calibration {
   /** Protocols that record a token at all, market cap or not. */
   listed_size: number;
   global: { p25: number; p50: number; p75: number };
+  /** Launch-odds model evidence: cross-validated AUC and Brier vs the base rate. */
+  odds: { n: number; positives: number; base_rate: number; auc: number; brier: number; base_brier: number };
   /** Scale exponent of the log-log fit: launch value ~ TVL^alpha. */
   alpha: number;
   /** Median TVL of the calibration sample; multiples are stated at this size. */
@@ -159,6 +169,10 @@ export interface BoardRow {
   implied_value_usd: number;
   bear_value_usd: number;
   bull_value_usd: number;
+  /** Modelled probability that a token launches, from the snapshot-wide odds fit. */
+  launch_odds: number;
+  /** implied x odds: the number the page ranks by. */
+  expected_value_usd: number;
   confidence: 'A' | 'B' | 'C';
   risk_flags: string[];
   model: {
@@ -188,6 +202,8 @@ export interface RadarRow {
   implied_value_usd: number;
   bear_value_usd: number;
   bull_value_usd: number;
+  launch_odds: number;
+  expected_value_usd: number;
   tier: 'surveyed' | 'open';
   confidence: 'A' | 'B' | 'C';
   risk_flags: string[];
@@ -375,6 +391,149 @@ function factors(p: SnapshotProtocol, asOf: string, model: ModelConstants): {
   return { growthPct, growthMult, maturityMult, breadthMult, age };
 }
 
+/** Launch-odds features for one protocol; the category launch rate leaves the
+ *  protocol itself out and shrinks toward the global rate, so a protocol never
+ *  votes for its own odds. */
+function oddsFeatures(
+  p: SnapshotProtocol,
+  label: number,
+  asOf: string,
+  catPos: Map<string, number>,
+  catN: Map<string, number>,
+  baseRate: number,
+): number[] {
+  const cat = p.category ?? 'Uncategorised';
+  const rate = ((catPos.get(cat) ?? 0) - label + 10 * baseRate) / ((catN.get(cat) ?? 1) - 1 + 10);
+  const age = ageDays(asOf, p.listed_at);
+  return [
+    1,
+    Math.log10(Math.max(p.tvl_usd, 1)),
+    rate,
+    Math.min(p.chains.length, 10),
+    Math.log10((age ?? 365) + 30),
+    // Quadratic in log age: the hazard shape — too new is unready, too old
+    // has had its chance; the TGE window sits in between. Without it the
+    // cross-section's cumulative-exposure bias crowns ancient infrastructure.
+    Math.log10((age ?? 365) + 30) ** 2,
+    age === null ? 1 : 0,
+    Math.min(150, Math.max(-60, finite(p.change_7d, 0))) / 100,
+    p.change_7d === null ? 1 : 0,
+  ];
+}
+
+/** Logistic regression by deterministic gradient descent on standardized
+ *  features, L2-regularized; fitted on the snapshot, never hand-set. */
+function fitLogistic(X: number[][], y: number[], idx: number[]): number[] {
+  const d = X[0]!.length;
+  const mean = new Array<number>(d).fill(0);
+  const sd = new Array<number>(d).fill(1);
+  for (let j = 1; j < d; j++) {
+    mean[j] = idx.reduce((s, i) => s + X[i]![j]!, 0) / idx.length;
+    const varj = idx.reduce((s, i) => s + (X[i]![j]! - mean[j]!) ** 2, 0) / idx.length;
+    sd[j] = Math.sqrt(varj) || 1;
+  }
+  const z = (i: number) => X[i]!.map((v, j) => (j === 0 ? v : (v - mean[j]!) / sd[j]!));
+  const w = new Array<number>(d).fill(0);
+  for (let iter = 0; iter < 2000; iter++) {
+    const g = new Array<number>(d).fill(0);
+    for (const i of idx) {
+      const zi = z(i);
+      const pred = 1 / (1 + Math.exp(-zi.reduce((s, v, j) => s + v * w[j]!, 0)));
+      for (let j = 0; j < d; j++) g[j]! += (pred - y[i]!) * zi[j]!;
+    }
+    for (let j = 0; j < d; j++) {
+      const reg = j === 0 ? 0 : w[j]! / idx.length;
+      w[j]! -= 0.1 * (g[j]! / idx.length + reg);
+    }
+  }
+  // Fold standardization back into raw-space weights.
+  const raw = new Array<number>(d).fill(0);
+  raw[0] = w[0]!;
+  for (let j = 1; j < d; j++) {
+    raw[j] = w[j]! / sd[j]!;
+    raw[0]! -= (w[j]! * mean[j]!) / sd[j]!;
+  }
+  return raw;
+}
+
+const oddsOf = (weights: number[], x: number[]): number =>
+  1 / (1 + Math.exp(-x.reduce((s, v, j) => s + v * weights[j]!, 0)));
+
+/** Fit launch odds on the whole snapshot and cross-validate them: stratified
+ *  five-fold, deterministic fold assignment, AUC and Brier out of fold. */
+export function fitOdds(snapshot: Snapshot): {
+  weights: number[];
+  features: Map<string, number[]>;
+  evidence: Calibration['odds'];
+} {
+  const protocols = snapshot.protocols;
+  const y = protocols.map((p) => (isPreToken(p) ? 0 : 1));
+  const positives = y.reduce((s, v) => s + v, 0);
+  const baseRate = positives / protocols.length;
+  const catPos = new Map<string, number>();
+  const catN = new Map<string, number>();
+  protocols.forEach((p, i) => {
+    const cat = p.category ?? 'Uncategorised';
+    catN.set(cat, (catN.get(cat) ?? 0) + 1);
+    catPos.set(cat, (catPos.get(cat) ?? 0) + y[i]!);
+  });
+  const X = protocols.map((p, i) => oddsFeatures(p, y[i]!, snapshot.as_of, catPos, catN, baseRate));
+  // Out-of-fold features are rebuilt from the training fold alone: category
+  // launch rates (empirical-Bayes shrunk) never see validation labels.
+  const foldFeatures = (trainIdx: number[]): number[][] => {
+    const fPos = new Map<string, number>();
+    const fN = new Map<string, number>();
+    let fBase = 0;
+    for (const i of trainIdx) {
+      const cat = protocols[i]!.category ?? 'Uncategorised';
+      fN.set(cat, (fN.get(cat) ?? 0) + 1);
+      fPos.set(cat, (fPos.get(cat) ?? 0) + y[i]!);
+      fBase += y[i]!;
+    }
+    fBase /= trainIdx.length;
+    const trainSet = new Set(trainIdx);
+    return protocols.map((p, i) =>
+      oddsFeatures(p, trainSet.has(i) ? y[i]! : 0, snapshot.as_of, fPos, fN, fBase),
+    );
+  };
+  const order = protocols
+    .map((p, i) => ({ slug: p.slug, label: y[i]!, i }))
+    .sort((a, b) => a.label - b.label || (a.slug < b.slug ? -1 : 1));
+  const foldOf = new Array<number>(protocols.length).fill(0);
+  const seen = [0, 0];
+  for (const o of order) foldOf[o.i] = seen[o.label]!++ % 5;
+  const oof = new Array<number>(protocols.length).fill(baseRate);
+  for (let fold = 0; fold < 5; fold++) {
+    const trainIdx = protocols.map((_, i) => i).filter((i) => foldOf[i] !== fold);
+    const Xf = foldFeatures(trainIdx);
+    const w = fitLogistic(Xf, y, trainIdx);
+    protocols.forEach((_, i) => {
+      if (foldOf[i] === fold) oof[i] = oddsOf(w, Xf[i]!);
+    });
+  }
+  const auc = (() => {
+    const ranked = ranks(oof);
+    const posRank = ranked.reduce((s, r, i) => s + (y[i] === 1 ? r : 0), 0);
+    const neg = protocols.length - positives;
+    return (posRank - (positives * (positives + 1)) / 2) / (positives * neg);
+  })();
+  const brier = oof.reduce((s, v, i) => s + (v - y[i]!) ** 2, 0) / protocols.length;
+  const baseBrier = y.reduce((s, v) => s + (baseRate - v) ** 2, 0) / protocols.length;
+  const weights = fitLogistic(X, y, protocols.map((_, i) => i));
+  return {
+    weights,
+    features: new Map(protocols.map((p, i) => [p.slug, X[i]!])),
+    evidence: {
+      n: protocols.length,
+      positives,
+      base_rate: round4(baseRate),
+      auc: round4(auc),
+      brier: round4(brier),
+      base_brier: round4(baseBrier),
+    },
+  };
+}
+
 /**
  * Fit the scale law and category offsets from the snapshot’s listed protocols
  * and backtest the model on that same sample. Everything is log10 space —
@@ -493,6 +652,7 @@ export function calibrate(snapshot: Snapshot, model: ModelConstants = MODEL): Ca
     sample_size: sample.length,
     listed_size: listed.length,
     global: globalBand,
+    odds: fitOdds(snapshot).evidence,
     alpha: round4(alpha),
     pivot_usd: Math.round(pivot),
     categories,
@@ -712,6 +872,8 @@ interface Scored {
   implied: number;
   bear: number;
   bull: number;
+  odds: number;
+  expected: number;
   flags: string[];
   discount: number;
   cal: CategoryCalibration;
@@ -727,6 +889,7 @@ function score(
   calibration: Calibration,
   calByCategory: Map<string, CategoryCalibration>,
   globalCal: CategoryCalibration,
+  odds: number,
 ): Scored {
   const cal = calByCategory.get(p.category ?? 'Uncategorised') ?? globalCal;
   const f = factors(p, snapshot.as_of, model);
@@ -742,7 +905,8 @@ function score(
   );
   const bear = Math.max(1, Math.round(implied * (cal.p25 / cal.p50)));
   const bull = Math.max(implied, Math.round(implied * (cal.p75 / cal.p50)));
-  return { p, tier, implied, bear, bull, flags, discount, cal, f };
+  const expected = Math.max(1, Math.round(implied * odds));
+  return { p, tier, implied, bear, bull, odds, expected, flags, discount, cal, f };
 }
 
 /** The protocols the board ranks, strongest first, with ranks 1..n. */
@@ -772,9 +936,15 @@ export function buildBoard(
   for (const p of snapshot.protocols) {
     if (!chosen.has(p.slug) && isRankable(p)) chosen.set(p.slug, 'open');
   }
+  const oddsFit = fitOdds(snapshot);
   const scored = [...chosen.entries()].map(([slug, tier]) =>
-    score(index.get(slug)!, tier, snapshot, model, calibration, calByCategory, globalCal),
+    score(
+      index.get(slug)!, tier, snapshot, model, calibration, calByCategory, globalCal,
+      oddsOf(oddsFit.weights, oddsFit.features.get(slug)!),
+    ),
   );
+  // board.json stays ordered by implied value (the gate's shape); the page
+  // re-ranks live by expected value and says so.
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => ({
     rank: i + 1,
@@ -794,6 +964,8 @@ export function buildBoard(
     implied_value_usd: s.implied,
     bear_value_usd: s.bear,
     bull_value_usd: s.bull,
+    launch_odds: round4(s.odds),
+    expected_value_usd: s.expected,
     confidence: confidenceGrade(s.flags),
     risk_flags: s.flags,
     model: {
@@ -856,6 +1028,8 @@ export function radarRow(row: BoardRow, p: SnapshotProtocol): RadarRow {
     implied_value_usd: row.implied_value_usd,
     bear_value_usd: row.bear_value_usd,
     bull_value_usd: row.bull_value_usd,
+    launch_odds: row.launch_odds,
+    expected_value_usd: row.expected_value_usd,
     tier: row.tier,
     confidence: row.confidence,
     risk_flags: row.risk_flags,

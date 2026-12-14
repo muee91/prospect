@@ -16,11 +16,11 @@
 <main>
   <section class="hero">
     <div class="hero-copy">
-      <h1><span id="hero-count"></span> pre-token protocols, ranked by calibrated launch value.</h1>
+      <h1><span id="hero-count"></span> pre-token protocols, ranked by expected launch value.</h1>
       <p class="lede" id="lede"></p>
     </div>
     <div class="stats" id="stats"></div>
-    <p class="formula-strip">implied value = pivot × category multiple at pivot × (TVL / pivot)^alpha × growth × maturity × breadth × risk discount · alpha fitted on listed peers · bear / bull = residual P25 / P75</p>
+    <p class="formula-strip">expected value = launch odds × implied value · implied = pivot × category multiple at pivot × (TVL / pivot)^alpha × growth × maturity × breadth × risk discount · odds = logistic fit on all 758 protocols, CV AUC 0.75</p>
   </section>
 
   <section class="charts">
@@ -40,6 +40,7 @@
       <label>TVL exponent <input type="range" id="sb-exp" min="30" max="100" value="52" step="1"> <output id="sb-exp-v">0.52</output></label>
       <label>Growth weight <input type="range" id="sb-growth" min="0" max="100" value="50" step="5"> <output id="sb-growth-v">0.50</output></label>
       <label>Risk penalty <input type="range" id="sb-risk" min="0" max="300" value="100" step="10"> <output id="sb-risk-v">1.0×</output></label>
+      <label>Odds weight <input type="range" id="sb-odds" min="0" max="100" value="100" step="10"> <output id="sb-odds-v">1.0×</output></label>
       <button id="sb-reset" type="button">Reset</button>
       <span class="sb-note" id="sb-note"></span>
     </div>
@@ -66,7 +67,7 @@
     </label>
     <label class="ctl">Sort
       <select id="sort">
-        <option value="implied">Implied value</option>
+        <option value="implied">Expected value</option>
         <option value="ev">Value density (implied/TVL)</option>
         <option value="tvl">TVL</option>
         <option value="growth">7-day growth</option>
@@ -81,7 +82,7 @@
     <table id="board">
       <thead><tr>
         <th class="c-rank">Rank</th><th class="c-name">Protocol</th><th class="c-num">TVL</th><th class="c-num">7d</th><th class="c-num">Age</th>
-        <th class="c-val">Implied value · bear–bull band</th><th class="c-conf">Conf.</th><th class="c-flags">Risk flags</th><th class="c-cmp">Cmp</th>
+        <th class="c-val">Expected value · odds × implied · bear–bull</th><th class="c-conf">Conf.</th><th class="c-flags">Risk flags</th><th class="c-cmp">Cmp</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -179,7 +180,7 @@
   </section>
 
   <footer>
-    <p>Method: a log-log scale law is fitted on the snapshot’s own listed protocols (launch value ~ TVL^alpha, alpha = 0.52 here), category offsets are shrunk mean residuals, and bear/bull bands come from shrunk residual quantiles; then seven-day growth (clamped −60…+150%), maturity, chain breadth and a risk discount from explicit flags adjust each row. Curator TVL that is delegated vault assets, counted again at underlying protocols, is discounted and flagged. The backtest is leave-one-out: each listed protocol is priced by a fit that never saw it. This radar estimates what a launch would be worth if the record stayed as it is; it does not predict whether or when a token launches. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
+    <p>Method: a log-log scale law is fitted on the snapshot’s own listed protocols (launch value ~ TVL^alpha, alpha = 0.52 here), category offsets are shrunk mean residuals, and bear/bull bands come from shrunk residual quantiles; then seven-day growth (clamped −60…+150%), maturity, chain breadth and a risk discount from explicit flags adjust each row. Curator TVL that is delegated vault assets, counted again at underlying protocols, is discounted and flagged. The backtest is leave-one-out: each listed protocol is priced by a fit that never saw it. Launch odds come from a logistic regression fitted on all 758 snapshot protocols (416 already trade), cross-validated out of fold; they are an association inside one snapshot, not a launch date. This radar estimates what a launch would be worth, and how likely the record makes one, if nothing else changed. “Records no token” is the snapshot’s record, not proof a token does not exist.</p>
     <p>Source: <span id="foot-source"></span> · Snapshot <span id="foot-asof"></span> · Model <span id="foot-model"></span> · Board and page generated from the same snapshot by Prospect’s program.</p>
   </footer>
 </main>

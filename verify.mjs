@@ -38,6 +38,7 @@ check(
 );
 check('implied values are positive safe integers', rows.every((r) => Number.isSafeInteger(r.implied_value_usd) && r.implied_value_usd > 0));
 check('bear <= base <= bull on every row', rows.every((r) => r.bear_value_usd <= r.implied_value_usd && r.implied_value_usd <= r.bull_value_usd));
+check('launch odds in (0,1) and EV = implied x odds', rows.every((r) => r.launch_odds > 0 && r.launch_odds < 1 && Math.abs(r.expected_value_usd - r.implied_value_usd * r.launch_odds) <= r.implied_value_usd * 0.001 + 1));
 check('top row is Steakhouse Financial', rows[0].slug === 'steakhouse-financial', rows[0].slug);
 console.log(`      top implied ${rows[0].implied_value_usd.toLocaleString('en-US')} · total ${rows.reduce((a, r) => a + r.implied_value_usd, 0).toLocaleString('en-US')} · tiers surveyed ${rows.filter((r) => r.tier === 'surveyed').length} / open ${rows.filter((r) => r.tier === 'open').length}`);
 
@@ -182,9 +183,10 @@ await page.selectOption('#sort', 'implied');
 await page.locator('#rows tr[data-slug]').first().click();
 await page.waitForSelector('#detail:not([hidden])');
 const detailValue = await page.locator('#d-value').innerText();
-check('detail opens with the top implied value', detailValue.length > 0, detailValue);
+check('detail opens with the top expected value', detailValue.length > 0, detailValue);
 const routeSteps = await page.locator('#d-route li p').allInnerTexts();
-const boardSteps = rows[0].farm_steps.map((s) => s.split(' Cost: ')[0]);
+const detailSlug = await page.locator('#rows tr[data-slug]').first().getAttribute('data-slug');
+const boardSteps = rows.find((r) => r.slug === detailSlug).farm_steps.map((s) => s.split(' Cost: ')[0]);
 check(
   'rendered farm plan matches board.json farm steps',
   routeSteps.length === 6 && routeSteps.every((t, i) => t === boardSteps[i]),
